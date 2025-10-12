@@ -60,3 +60,29 @@ test('Курс из редактора отображает введённые �
     await expect(coachMessages.last()).toContainText('Новая ситуация...\n');
 
 });
+
+/*
+//TODO: расширить мок ллм, чтобы он возвращал валидный курс, чтобы этот тест ожил
+test('Генерация курса с ИИ не падает', async ({ page }) => {
+    await page.goto('/');
+    await page.selectOption('#courseSelect', '__create__');
+    await page.fill('#aiPrompt', 'Курс по управлению гневом');
+    // Мокаем generateCourse
+    await page.route('**/api/**', route => {
+        route.fulfill({
+            status: 200,
+            contentType: 'application/json',
+            body: JSON.stringify({
+                choices: [{ message: { content: `
+{
+  "metadata": { "title": "Гнев", "validation_prompt": "Ты — психолог..." },
+  "modules": [...],
+  "exercises": [...]
+}
+                `.trim() } }]
+            })
+        });
+    });
+    await page.click('#generateWithAI');
+    await expect(page.locator('#editorError')).toContainText('✅ Курс сгенерирован!');
+});*/

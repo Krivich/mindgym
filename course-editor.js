@@ -471,12 +471,26 @@ export class CourseEditor {
             return;
         }
 
+        // === Получаем конфиг из глобального селектора ===
+        if (!window.llmProviderSelector) {
+            alert('Сначала настройте провайдера ИИ в хедере.');
+            return;
+        }
+        const providerConfig = window.llmProviderSelector.getConfig();
+        if (!providerConfig.type) {
+            alert('Выберите провайдера ИИ.');
+            return;
+        }
+        if (providerConfig.type !== 'ollama' && !providerConfig.key?.trim()) {
+            alert('Введите токен для выбранного провайдера.');
+            return;
+        }
+
         const btn = this.container.querySelector('#generateWithAI');
         const originalText = btn.textContent;
-        let timeLeft = 120; // 120 секунд
+        let timeLeft = 120;
         btn.disabled = true;
         btn.innerHTML = `Думаю... (${timeLeft}s)`;
-
         const timer = setInterval(() => {
             timeLeft--;
             btn.innerHTML = `Думаю... (${timeLeft}s)`;
@@ -484,38 +498,32 @@ export class CourseEditor {
         }, 1000);
 
         try {
-            // Получаем конфиг из глобального селектора
-            if (typeof window.createLLMClient === 'undefined') {
-                throw new Error('createLLMClient не инициализирован');
+            // === Создаём клиент напрямую ===
+            const LLMClientClass = window.LLMClient;
+            if (!LLMClientClass) {
+                throw new Error('LLMClient не загружен');
             }
-            // Создаём клиент
-            const llmClient = window.createLLMClient();
+            const llmClient = new LLMClientClass(providerConfig, { metadata: {} }); // курс не нужен для генерации
 
-            // Формируем инструкции
             const systemInstructions = `
 Ты — эксперт по созданию интерактивных тренингов для MindGym.
 Следуй строго методичке:
-
 ${this.getGuide()}
-
 Верни ТОЛЬКО валидный JSON в формате MindGym, без пояснений, без markdown, без текста до/после.
 `.trim();
 
-            // Генерируем
             const signal = AbortSignal.timeout(120000);
             const rawResponse = await llmClient.generateCourse(userPrompt, systemInstructions, signal);
 
-            // Очищаем и парсим
             const cleanJson = rawResponse
                 .replace(/^```json\s*/i, '')
                 .replace(/```$/, '')
                 .trim();
-
             const newCourse = JSON.parse(cleanJson);
+
             this.courseData = newCourse;
             this.renderForm();
             this.container.querySelector('#editorError').textContent = '✅ Курс сгенерирован!';
-
         } catch (err) {
             console.error('AI Generation error:', err);
             this.container.querySelector('#editorError').textContent =
@@ -523,7 +531,6 @@ ${this.getGuide()}
         } finally {
             btn.disabled = false;
             btn.textContent = originalText;
-
             clearInterval(timer);
         }
     }
@@ -552,10 +559,11 @@ ${this.getGuide()}
         }, 1000);
 
         try {
-            if (typeof window.createLLMClient === 'undefined') {
+            if (!window.llmProviderSelector || !window.LLMClient) {
                 throw new Error('LLM не настроен');
             }
-            const llmClient = window.createLLMClient();
+            const providerConfig = window.llmProviderSelector.getConfig();
+            const llmClient = new window.LLMClient(providerConfig, { metadata: {} });
 
             // Формируем промпт
             let systemInstructions, userPrompt;
@@ -632,7 +640,9 @@ MindGym — это тренажёр для развития навыков че�
 - title: до 50 символов
 - description: до 160 символов (SEO)
 - version: "1.0"
-- validation_prompt: роль ИИ и критерии оценки (обязательно!)
+- validation_prompt: **обязательно укажите конкретную профессию и контекст**.  
+  Пример: "Ты — семейный психолог с 10-летним стажем. Оцени, демонстрирует ли ответ понимание границ и уважение к эмоциям собеседника."  
+  ЗАПРЕЩЕНО: "Ты — наставник", "Ты — эксперт".
 
 ### modules
 Массив объектов:
@@ -646,31 +656,36 @@ MindGym — это тренажёр для развития навыков че�
 - id: уникальный ID (например, "e1")
 - module_id: ссылка на модуль
 - prompt: мини-объяснение (1–2 предложения) + вопрос на применение
-- expected_answer: 3–8 слов, разговорный, уникальный для кейса
-- feedback_on_error: **ТОЛЬКО объяснение сути**.  
-  Это показывается, когда пользователь не смог ответить верно, а ИИ не смог его направить.  
-  → НЕ начинай с "Верно", "Правильно", "Отлично", "Хорошая попытка".  
-  → НЕ хвали, не оценивай эмоции.  
-  → Просто объясни, почему правильный ответ именно такой.  
-  Пример: "Код из СМС — это цифровой ключ от сейфа с вашими деньгами. Банк никогда не запрашивает его по телефону."
+- expected_answer: **пример хорошей формулировки (3–8 слов)**.  
+  Это НЕ эталон для сравнения, а подсказка, как можно выразить мысль.  
+  → Используйте **обобщённые, но разговорные фразы**:  
+     ✅ "Меня не слышат"  
+     ✅ "Я чувствую давление"  
+     ✅ "Хочется защититься"  
+  → НЕ привязывайтесь к конкретным действиям ("смотрит в телефон", "кричит"),  
+     потому что у пользователя может быть другая ситуация.
+- feedback_on_error: **ТОЛЬКО объяснение сути через поведение и последствия**.  
+  → НЕ используйте профессиональные термины ("транзакция", "проекция", "эго-состояние").  
+  → НЕ начинайте с "Верно", "Правильно", "Отлично", "Хорошая попытка".  
+  → Объясняйте через **наблюдаемые паттерны**:  
+     ❌ "Это транзакция родитель→ребёнок"  
+     ✅ "Это попытка управлять другим через упрёки или обвинения"
 - difficulty: 1–4
 
 ## ПРАВИЛА СОЗДАНИЯ УПРАЖНЕНИЙ
 1. В prompt — сначала контекст, потом вопрос на действие.  
    Пример: "Код из СМС — это как ключ от сейфа с деньгами. Почему нельзя назвать его по звонку?"
-2. expected_answer должен быть коротким, простым и уникальным.  
-   Пример: "Потому что это ключ от моих денег"
-3. Избегайте:
+2. Избегайте:
    - Вопросов вида "Назовите 3 причины..." — пользователь не угадает нужный набор.
    - Проверки памяти ("Как зовут автора?").
    - Шаблонных ответов ("Да", "Нет", "Согласен").
-4. Используйте метафоры в prompt, но не в expected_answer.
-5. Пишите для человека без специальных знаний.
+3. Используйте метафоры в prompt, но не в expected_answer.
+4. Пишите для человека без специальных знаний.
 
 ## ВАЖНО
 - Все поля обязательны.
 - expected_answer должен быть уникальным для кейса.
-- feedback_on_error НЕ должен содержать похвалу или оценку усилий.
+- feedback_on_error НЕ должен содержать похвалу, оценку усилий или профессиональные термины.
 - Курс должен быть целостным: модули логически связаны, упражнения усложняются.
 
 ## ГИБКОСТЬ
