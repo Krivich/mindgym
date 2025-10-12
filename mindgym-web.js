@@ -61,6 +61,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     courseSelector = new CourseSelector(courseSelect, courseFileInput);
 
     courseSelector.setOnCourseSelect((courseData, courseId, isLocal) => {
+        courseEditor.hide();
         const version = courseData.metadata.version || '1.0';
         const key = JSON.stringify({ type: 'mindgym_log', courseId, version });
         const savedLog = localStorage.getItem(key);
@@ -71,6 +72,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     courseSelector.setOnCustomCourse((courseData, localId, isLocalStored) => {
+        courseEditor.hide();
         const id = localId || 'file_' + Date.now().toString(36);
         dialog.start(courseData, id, true);
         courseActionsSelector?.setCourse('local', id);

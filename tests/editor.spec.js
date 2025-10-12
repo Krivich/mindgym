@@ -68,7 +68,7 @@ test('Генерация курса с ИИ не падает', async ({ page })
     await page.selectOption('#courseSelect', '__create__');
     await page.fill('#aiPrompt', 'Курс по управлению гневом');
     // Мокаем generateCourse
-    await page.route('**/api/**', route => {
+    await page.route('** /api/**', route => {
         route.fulfill({
             status: 200,
             contentType: 'application/json',

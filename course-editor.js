@@ -1,4 +1,6 @@
 // course-editor.js
+import {LLMProviderSelector} from "./llm-provider-selector.js";
+
 export class CourseEditor {
     constructor(containerId) {
         this.editingId = null;
@@ -151,16 +153,28 @@ export class CourseEditor {
     }
 
     renderAISection() {
+        // Получаем текущий провайдер
+        const providerConfig = window.llmProviderSelector?.getConfig() || {};
+        const providerId = providerConfig.type || 'ollama';
+        const provider = LLMProviderSelector.PROVIDERS[providerId];
+        const recommendedModel = provider?.powerfulModel || provider?.defaultModel || '';
+
         this.container.querySelector('#editorAiSection').innerHTML = `
-            
-                <h3>✨ Создать курс с ИИ</h3>
-                <div class="floating-input">
-                    <textarea id="aiPrompt" class="editor-textarea" placeholder=" ">Опишите тему, цель, аудиторию...</textarea>
-                    <label>Описание курса для ИИ</label>
-                </div>
+        <h3>✨ Создать курс с ИИ</h3>
+        <div class="floating-input">
+            <textarea id="aiPrompt" class="editor-textarea" placeholder=" ">Опишите тему, цель, аудиторию...</textarea>
+            <label>Описание курса для ИИ</label>
+        </div>
+        <div class="floating-input" style="display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; align-items: end;">
+            <div style="flex: 1; min-width: 140px;">
+                <input type="text" id="aiModelInput" class="editor-input" placeholder="Модель" value="${this.escape(recommendedModel)}" />
+                <label>ИИ для создания курса</label>
+            </div>
+            <div style="flex: 0 0 auto;">
                 <button class="editor-btn primary" id="generateWithAI">Сгенерировать</button>
-            
-        `;
+            </div>
+        </div>
+    `;
     }
 
     renderActionsBottom() {
@@ -257,6 +271,18 @@ export class CourseEditor {
         });
 
         // === Остальные обработчики (экспорт, импорт, запуск, генерация) ===
+        const exportBtn = this.container.querySelector('#exportJson');
+        const importBtn = this.container.querySelector('#importJson');
+        const launchBtn = this.container.querySelector('#launchCourse');
+        const generateBtn = this.container.querySelector('#generateWithAI');
+
+        // Удаляем старые обработчики, чтобы избежать дублей при повторном вызове bindFormEvents
+        exportBtn.replaceWith(exportBtn.cloneNode(true));
+        importBtn.replaceWith(importBtn.cloneNode(true));
+        launchBtn.replaceWith(launchBtn.cloneNode(true));
+        generateBtn.replaceWith(generateBtn.cloneNode(true));
+
+        // Теперь добавляем обработчики один раз
         this.container.querySelector('#exportJson').addEventListener('click', () => {
             const blob = new Blob([JSON.stringify(this.courseData, null, 2)], { type: 'application/json' });
             const url = URL.createObjectURL(blob);
@@ -288,42 +314,6 @@ export class CourseEditor {
             input.click();
         });
 
-        // Экспорт
-        this.container.querySelector('#exportJson').addEventListener('click', () => {
-            const blob = new Blob([JSON.stringify(this.courseData, null, 2)], { type: 'application/json' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `${this.courseData.metadata.title.replace(/\s+/g, '_')}.json`;
-            a.click();
-            URL.revokeObjectURL(url);
-        });
-
-        // Импорт
-        this.container.querySelector('#importJson').addEventListener('click', () => {
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = '.json';
-            input.onchange = (ev) => {
-                const file = ev.target.files[0];
-                if (!file) return;
-                const reader = new FileReader();
-                reader.onload = (e) => {
-                    try {
-                        this.courseData = JSON.parse(e.target.result);
-                        this.renderForm();
-                    } catch (err) {
-                        alert('Неверный JSON');
-                    }
-                };
-                reader.readAsText(file);
-            };
-            input.click();
-        });
-
-        // Запуск
-        // Обновляем обработчик запуска
-        this.container.querySelector('#launchCourse').removeEventListener('click', () => {});
         this.container.querySelector('#launchCourse').addEventListener('click', () => {
             if (this.validateForm()) {
                 this.onLaunch?.(this.courseData, this.editingId);
@@ -465,30 +455,52 @@ export class CourseEditor {
 
     async generateWithAI() {
         const aiPromptEl = this.container.querySelector('#aiPrompt');
+        const aiModelEl = this.container.querySelector('#aiModelInput'); // ← новое поле модели
         const userPrompt = aiPromptEl.value.trim();
         if (!userPrompt) {
             alert('Опишите курс для ИИ');
             return;
         }
 
-        // === Получаем конфиг из глобального селектора ===
+        // === Получаем базовый конфиг из глобального селектора ===
         if (!window.llmProviderSelector) {
             alert('Сначала настройте провайдера ИИ в хедере.');
             return;
         }
-        const providerConfig = window.llmProviderSelector.getConfig();
-        if (!providerConfig.type) {
+        const baseConfig = window.llmProviderSelector.getConfig();
+        if (!baseConfig.type) {
             alert('Выберите провайдера ИИ.');
             return;
         }
-        if (providerConfig.type !== 'ollama' && !providerConfig.key?.trim()) {
+        if (baseConfig.type !== 'ollama' && !baseConfig.key?.trim()) {
             alert('Введите токен для выбранного провайдера.');
             return;
         }
 
+        // === Подменяем модель на указанную в эдиторе или на мощную по умолчанию ===
+        let modelOverride = baseConfig.model; // fallback к текущей модели
+
+        // Если есть поле ввода модели — читаем оттуда
+        if (aiModelEl) {
+            const inputValue = aiModelEl.value.trim();
+            if (inputValue) {
+                modelOverride = inputValue;
+            } else {
+                // Если поле пустое — подставляем мощную модель по умолчанию
+                const providerId = baseConfig.type;
+                const powerfulModel = LLMProviderSelector?.PROVIDERS?.[providerId]?.powerfulModel;
+                if (powerfulModel) {
+                    modelOverride = powerfulModel;
+                    aiModelEl.value = powerfulModel; // визуально подставляем
+                }
+            }
+        }
+
+        const configForGeneration = { ...baseConfig, model: modelOverride };
+
         const btn = this.container.querySelector('#generateWithAI');
         const originalText = btn.textContent;
-        let timeLeft = 120;
+        let timeLeft = 240;
         btn.disabled = true;
         btn.innerHTML = `Думаю... (${timeLeft}s)`;
         const timer = setInterval(() => {
@@ -498,12 +510,11 @@ export class CourseEditor {
         }, 1000);
 
         try {
-            // === Создаём клиент напрямую ===
             const LLMClientClass = window.LLMClient;
             if (!LLMClientClass) {
                 throw new Error('LLMClient не загружен');
             }
-            const llmClient = new LLMClientClass(providerConfig, { metadata: {} }); // курс не нужен для генерации
+            const llmClient = new LLMClientClass(configForGeneration, { metadata: {} });
 
             const systemInstructions = `
 Ты — эксперт по созданию интерактивных тренингов для MindGym.
@@ -512,7 +523,7 @@ ${this.getGuide()}
 Верни ТОЛЬКО валидный JSON в формате MindGym, без пояснений, без markdown, без текста до/после.
 `.trim();
 
-            const signal = AbortSignal.timeout(120000);
+            const signal = AbortSignal.timeout(240000);
             const rawResponse = await llmClient.generateCourse(userPrompt, systemInstructions, signal);
 
             const cleanJson = rawResponse
@@ -548,7 +559,7 @@ ${this.getGuide()}
         if (!btn) return;
 
         const originalText = btn.innerHTML;
-        let timeLeft = 120; // 120 секунд
+        let timeLeft = 240; // 240 секунд
         btn.disabled = true;
         btn.innerHTML = `Думаю... (${timeLeft}s)`;
 
@@ -598,7 +609,7 @@ ${this.getGuide()}
                 userPrompt = `Модуль: "${module.title}". Добавь упражнение по теме модуля.`;
             }
 
-            const signal = AbortSignal.timeout(1200000); // 120 сек
+            const signal = AbortSignal.timeout(2400000); // 240 сек
             const raw = await llmClient.generateCourse(userPrompt, systemInstructions, signal);
             const clean = raw.replace(/^```json\s*/i, '').replace(/```$/, '').trim();
             const newItem = JSON.parse(clean);
@@ -640,9 +651,9 @@ MindGym — это тренажёр для развития навыков че�
 - title: до 50 символов
 - description: до 160 символов (SEO)
 - version: "1.0"
-- validation_prompt: **обязательно укажите конкретную профессию и контекст**.  
-  Пример: "Ты — семейный психолог с 10-летним стажем. Оцени, демонстрирует ли ответ понимание границ и уважение к эмоциям собеседника."  
-  ЗАПРЕЩЕНО: "Ты — наставник", "Ты — эксперт".
+- validation_prompt: **обязательно укажите профессиональную роль (психолог, инженер, лингвист), а не участника процесса (родитель, сотрудник)**.  
+  Пример: "Ты — семейный психолог, специализирующийся на родительско-детских отношениях. Оцени, демонстрирует ли ответ понимание равного диалога, уважения к границам и отказа от контроля."  
+  ЗАПРЕЩЕНО: "Ты — родитель", "Ты — наставник", "Ты — эксперт".
 
 ### modules
 Массив объектов:
@@ -655,15 +666,13 @@ MindGym — это тренажёр для развития навыков че�
 Массив объектов:
 - id: уникальный ID (например, "e1")
 - module_id: ссылка на модуль
-- prompt: мини-объяснение (1–2 предложения) + вопрос на применение
-- expected_answer: **пример хорошей формулировки (3–8 слов)**.  
-  Это НЕ эталон для сравнения, а подсказка, как можно выразить мысль.  
-  → Используйте **обобщённые, но разговорные фразы**:  
-     ✅ "Меня не слышат"  
-     ✅ "Я чувствую давление"  
-     ✅ "Хочется защититься"  
-  → НЕ привязывайтесь к конкретным действиям ("смотрит в телефон", "кричит"),  
-     потому что у пользователя может быть другая ситуация.
+- prompt: мини-объяснение (1–2 предложения) + вопрос на применение.  
+  → Метафоры должны быть **уникальными для темы курса**.  
+  → **ЗАПРЕЩЕНО копировать метафоры из других курсов** (например, "ключ от сейфа" в курсе по тревоге или манипуляциям).
+- expected_answer: **реальная фраза, которую человек скажет в жизни (3–8 слов)**.  
+  → Если вопрос "Как...?", ответ должен начинаться с глагола: "Сказать...", "Спросить...", "Проверить...".  
+  → НЕ давайте ответы, которые описывают проблему ("Меня не слышат") или намерение ("Я хочу помочь").  
+  → Ответ должен звучать как живая речь, а не как определение из учебника.
 - feedback_on_error: **ТОЛЬКО объяснение сути через поведение и последствия**.  
   → НЕ используйте профессиональные термины ("транзакция", "проекция", "эго-состояние").  
   → НЕ начинайте с "Верно", "Правильно", "Отлично", "Хорошая попытка".  
@@ -681,12 +690,14 @@ MindGym — это тренажёр для развития навыков че�
    - Шаблонных ответов ("Да", "Нет", "Согласен").
 3. Используйте метафоры в prompt, но не в expected_answer.
 4. Пишите для человека без специальных знаний.
+5. **Все поля (prompt, expected_answer, feedback_on_error) должны быть уникальными в рамках курса. Не повторяйте одни и те же формулировки.**
 
 ## ВАЖНО
 - Все поля обязательны.
 - expected_answer должен быть уникальным для кейса.
 - feedback_on_error НЕ должен содержать похвалу, оценку усилий или профессиональные термины.
 - Курс должен быть целостным: модули логически связаны, упражнения усложняются.
+- **НИКОГДА не копируй структуру или метафоры из других курсов. Каждый курс — уникален.**
 
 ## ГИБКОСТЬ
 Если пользователь в описании курса уточнил особые требования (например, использовать термины из узкой области), следуй этим указаниям — они важнее общих правил.

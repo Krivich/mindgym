@@ -15,30 +15,35 @@ export class LLMProviderSelector {
             name: 'Ollama',
             helpUrl: 'https://ollama.com/',
             defaultModel: 'qwen3:4b',
+            powerfulModel: 'qwen3:8b', // ← новое поле
             logo: '🧠'
         },
         openrouter: {
             name: 'OpenRouter',
             helpUrl: 'https://openrouter.ai/keys',
             defaultModel: 'qwen/qwen3-8b:free',
+            powerfulModel: 'qwen/qwen3-235b-a22b:free',
             logo: '☁️'
         },
         openai: {
             name: 'OpenAI',
             helpUrl: 'https://platform.openai.com/api-keys',
             defaultModel: 'gpt-4o-mini',
+            powerfulModel: 'gpt-4o', // ← или gpt-4-turbo
             logo: '🔷'
         },
         mistral: {
             name: 'Mistral',
             helpUrl: 'https://console.mistral.ai/api-keys/',
             defaultModel: 'mistral-small-latest',
+            powerfulModel: 'mistral-large-latest',
             logo: '🟣'
         },
         custom: {
             name: 'Custom',
             helpUrl: null,
             defaultModel: '',
+            powerfulModel: '', // не используется
             logo: '🔧'
         }
     };
