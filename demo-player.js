@@ -27,7 +27,7 @@ export class DemoPlayer {
 
         // Создаём структуру демо-чата
         this.container.innerHTML = `
-  <h3 class="demo-title">Как это работает</h3>
+  <h3 class="demo-title">Как работает микродиалог</h3>
   <div class="demo-chat-container">
       <div class="chat-messages" id="demoChat_${Date.now()}">
         <!-- Заголовок модуля теперь внутри чата -->
