@@ -24,6 +24,9 @@ export class Dialog {
         this.onComplete = null;
         this.onExit = null;
 
+        this.attemptCount = 0;
+        this.maxAttempts = 3;
+
         this.init();
     }
 
@@ -109,6 +112,7 @@ export class Dialog {
                 }
                 break;
             case 'SHOW_QUESTION':
+                this.attemptCount = 0;
                 const exercise = this.course.exercises.find(e => e.id === cmd.exerciseId);
                 if (exercise) {
                     this.core.currentModuleId = exercise.module_id;
@@ -163,6 +167,19 @@ export class Dialog {
             .replace(/</g, '<')
             .replace(/>/g, '>');
     }
+    _getCurrentDialogueHistory() {
+        // Находим последний SHOW_QUESTION
+        const lastQuestionIndex = this.currentChatLog
+            .slice()
+            .reverse()
+            .findIndex(cmd => cmd.type === 'SHOW_QUESTION');
+        if (lastQuestionIndex === -1) return [];
+
+        const fromIndex = this.currentChatLog.length - lastQuestionIndex - 1;
+        return this.currentChatLog.slice(fromIndex).filter(cmd =>
+            cmd.type === 'ADD_MESSAGE' && cmd.role !== 'coach' // только ответы пользователя
+        ).map(cmd => cmd.text);
+    }
 
     async sendMessage() {
         const text = this.userInput.value.trim();
@@ -176,7 +193,63 @@ export class Dialog {
         const exercise = this.core.getCurrentExercise();
         if (!exercise) return;
 
-        // Thinking indicator
+        // === Счётчик попыток: инициализируем, если ещё не создан ===
+        if (typeof this.attemptCount === 'undefined') {
+            this.attemptCount = 0;
+        }
+        const maxAttempts = 3;
+
+        // === Собираем историю ответов пользователя с начала текущего упражнения ===
+        const userAnswers = [];
+        for (let i = this.currentChatLog.length - 1; i >= 0; i--) {
+            const cmd = this.currentChatLog[i];
+            if (cmd.type === 'SHOW_QUESTION' && cmd.exerciseId === exercise.id) break;
+            if (cmd.type === 'ADD_MESSAGE' && cmd.role === 'user') {
+                userAnswers.unshift(cmd.text); // сохраняем порядок: от старых к новым
+            }
+        }
+
+        // === Проверка лимита попыток ===
+        if (this.attemptCount >= maxAttempts) {
+            // Превышен лимит — показываем фидбек и эталон, переходим дальше
+            const fallbackFeedback = exercise.feedback_on_error || 'Давайте посмотрим, как можно ответить.';
+            this.currentChatLog.push({ type: 'ADD_MESSAGE', role: 'coach', text: `💡 ${fallbackFeedback}` });
+            this._applyCommand(this.currentChatLog[this.currentChatLog.length - 1]);
+
+            this.currentChatLog.push({
+                type: 'ADD_MESSAGE',
+                role: 'coach',
+                text: `📘 <strong>Как можно ответить:</strong><br>${this._escapeHtml(exercise.expected_answer)}`
+            });
+            this._applyCommand(this.currentChatLog[this.currentChatLog.length - 1]);
+
+            // Переход к следующему
+            if (this.core.hasNext()) {
+                this.core.next();
+                const nextExercise = this.core.getCurrentExercise();
+                this.currentChatLog.push({ type: 'SHOW_QUESTION', exerciseId: nextExercise.id });
+                this._applyCommand(this.currentChatLog[this.currentChatLog.length - 1]);
+            } else if (this.core.hasNextModule()) {
+                this.core.nextModule();
+                const module = this.course.modules.find(m => m.id === this.core.currentModuleId);
+                this.currentChatLog.push({ type: 'SHOW_MODULE_HEADER', moduleId: module.id });
+                const nextExercise = this.core.getCurrentExercise();
+                this.currentChatLog.push({ type: 'SHOW_QUESTION', exerciseId: nextExercise.id });
+                this._applyCommand(this.currentChatLog[this.currentChatLog.length - 2]);
+                this._applyCommand(this.currentChatLog[this.currentChatLog.length - 1]);
+            } else {
+                this.currentChatLog.push({ type: 'COMPLETE_COURSE' });
+                this._applyCommand(this.currentChatLog[this.currentChatLog.length - 1]);
+            }
+
+            // Сохраняем прогресс
+            const version = this.course.metadata.version || '1.0';
+            const key = JSON.stringify({ type: 'mindgym_log', courseId: this.getCourseIdForProgress(), version });
+            localStorage.setItem(key, JSON.stringify(this.currentChatLog));
+            return;
+        }
+
+        // === Thinking indicator ===
         this.currentChatLog.push({
             type: 'ADD_MESSAGE',
             role: 'coach',
@@ -199,12 +272,11 @@ export class Dialog {
         try {
             const providerConfig = window.llmProviderSelector?.getConfig();
             if (!providerConfig) throw new Error('LLM config not available');
-
             const LLMClientClass = window.LLMClient;
             const llm = new LLMClientClass(providerConfig, this.course);
 
             const result = await Promise.race([
-                llm.validateWithFeedback(exercise, text, this.abortController.signal),
+                llm.validateWithFeedback(exercise, userAnswers, this.abortController.signal),
                 new Promise((_, reject) => setTimeout(() => reject(new Error('Таймаут')), 25000))
             ]);
 
@@ -241,6 +313,7 @@ export class Dialog {
                     this._applyCommand(this.currentChatLog[this.currentChatLog.length - 1]);
                 }
             } else {
+                this.attemptCount++; // ← увеличиваем счётчик только при неудаче
                 const feedback = result.feedback?.trim() || exercise.feedback_on_error || 'Попробуйте ещё раз.';
                 this.currentChatLog.push({ type: 'ADD_MESSAGE', role: 'coach', text: `💡 ${feedback}` });
                 this._applyCommand(this.currentChatLog[this.currentChatLog.length - 1]);
@@ -249,9 +322,8 @@ export class Dialog {
 
             // Сохраняем прогресс
             const version = this.course.metadata.version || '1.0';
-            const key = JSON.stringify({ type: 'mindgym_log', courseId: this.courseId, version });
+            const key = JSON.stringify({ type: 'mindgym_log', courseId: this.getCourseIdForProgress(), version });
             localStorage.setItem(key, JSON.stringify(this.currentChatLog));
-
         } catch (error) {
             clearInterval(timerInterval);
             this.currentChatLog.push({ type: 'HIDE_THINKING' });

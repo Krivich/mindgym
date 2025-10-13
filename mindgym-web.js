@@ -4,8 +4,8 @@ import { CourseSelector } from './course-selector.js';
 import { Landing } from './landing.js';
 import { CourseEditor } from './course-editor.js';
 import { LLMClient} from "./llm-client.js";
-import { createCourseActionsSelector } from './course-actions-selector.js';
 import { createLLMProviderSelector } from './llm-provider-selector.js';
+import {AppOptions} from "./app-options.js";
 
 // === Глобальные ссылки (для совместимости с LLMClient) ===
 let llmSelector;
@@ -13,7 +13,6 @@ let dialog;
 let courseSelector;
 let landing;
 let courseEditor;
-let courseActionsSelector;
 
 // === Хранилище ===
 const Storage = {
@@ -35,10 +34,10 @@ document.addEventListener('DOMContentLoaded', async () => {
     const landingEl = document.getElementById('landing');
     const demoSection = document.getElementById('demoSection');
     const editorContainer = document.getElementById('courseEditorContainer');
-    const appLogo = document.getElementById('appLogo');
+    const appLogo = document.querySelectorAll('.app-title');
 
     // 1. LLM Selector
-    llmSelector = createLLMProviderSelector('llmProviderContainer');
+    llmSelector = createLLMProviderSelector('appOptionsLLMContainer');
     window.llmProviderSelector = llmSelector;
     window.LLMClient = LLMClient;
 
@@ -51,7 +50,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     dialog.setOnComplete(() => {
-        courseActionsSelector?.setCourse(null);
+        appOptionsMenu.setCourse(null);
     });
 
     // 3. Лендинг + демо
@@ -67,7 +66,8 @@ document.addEventListener('DOMContentLoaded', async () => {
         const savedLog = localStorage.getItem(key);
         const parsedLog = savedLog ? JSON.parse(savedLog) : null;
         dialog.start(courseData, courseId, isLocal, parsedLog);
-        courseActionsSelector?.setCourse(isLocal ? 'local' : 'official', courseId);
+        appOptionsMenu.setCourse(isLocal ? 'local' : 'official', courseId);
+
         landing.hide();
     });
 
@@ -75,7 +75,7 @@ document.addEventListener('DOMContentLoaded', async () => {
         courseEditor.hide();
         const id = localId || 'file_' + Date.now().toString(36);
         dialog.start(courseData, id, true);
-        courseActionsSelector?.setCourse('local', id);
+        appOptionsMenu.setCourse('local', id);
         landing.hide();
     });
 
@@ -107,21 +107,24 @@ document.addEventListener('DOMContentLoaded', async () => {
             courseSelect.appendChild(opt);
         }
         dialog.start(courseData, newId, true);
-        courseActionsSelector?.setCourse('local', newId);
+        appOptionsMenu.setCourse('local', newId);
     });
 
     // 6. Меню действий
-    courseActionsSelector = createCourseActionsSelector('courseMenuBtn');
-    courseActionsSelector.setOnAction(async (action, courseId) => {
-        if (action === 'reset') {
-            if (confirm('Сбросить прогресс курса?\nВся история будет удалена.')) {
-                dialog.reset();
-                const version = dialog.course.metadata.version || '1.0';
-                const key = JSON.stringify({ type: 'mindgym_log', courseId, version });
-                localStorage.removeItem(key);
+    const appOptionsMenu = new AppOptions(
+        'appOptionsMenuBtn',
+        'appOptionsMenu',
+        'appOptionsLLMContainer'
+    );
+    window.appOptionsMenu = appOptionsMenu;
+    appOptionsMenu.setOnAction(async (action, courseId) => {
+        if (action === 'share') {
+            let url = window.location.href;
+            if (dialog.course && dialog.courseId) {
+                // Для официальных курсов — по ID
+                url += dialog.courseId;
             }
-        } else if (action === 'share') {
-            const url = window.location.href;
+
             try {
                 if (navigator.share) {
                     await navigator.share({ title: document.title, url });
@@ -133,6 +136,13 @@ document.addEventListener('DOMContentLoaded', async () => {
                 if (err.name !== 'AbortError') {
                     alert('Не удалось поделиться. Скопируйте ссылку вручную.');
                 }
+            }
+        } else if (action === 'reset') {
+            if (confirm('Сбросить прогресс курса?\nВся история будет удалена.')) {
+                dialog.reset();
+                const version = dialog.course.metadata.version || '1.0';
+                const key = JSON.stringify({ type: 'mindgym_log', courseId, version });
+                localStorage.removeItem(key);
             }
         } else if (action === 'edit') {
             const localCourses = JSON.parse(localStorage.getItem('mindgym_local_courses') || '[]');
@@ -154,16 +164,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     // 7. Логотип → лендинг
-    appLogo.addEventListener('click', () => {
-        dialog.exit();
-        landing.show();
-        courseSelect.selectedIndex = 0;
-        landing.updateMetaTags();
-        courseActionsSelector?.setCourse(null);
+    appLogo.forEach(logo => {
+        logo.addEventListener('click', () => {
+            dialog.exit();
+            landing.show();
+            courseSelect.selectedIndex = 0;
+            landing.updateMetaTags();
+            appOptionsMenu.setCourse(null);
+            appOptionsMenu.hide();
+        });
     });
 
     // Инициализация селектора (уже делает fetch)
     await courseSelector.init();
 
-    courseActionsSelector?.setCourse(null);
+    appOptionsMenu.setCourse(null);
 });

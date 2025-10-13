@@ -52,13 +52,16 @@ export class LLMClient {
         }
     }
 
-    async validateWithFeedback(exercise, userAnswer, signal) {
-        const validationPrompt = this.course.metadata.validation_prompt ||
-            "Ты — эксперт по теме курса. Оцени ответ пользователя по эталону.";
+    async validateWithFeedback(exercise, userAnswers, signal){
+        const userAnswerText = Array.isArray(userAnswers)
+            ? userAnswers.map((ans, i) => `Попытка ${i + 1}: "${ans}"`).join('\n')
+            : `"${userAnswers}"`;
+
         const fullPrompt = `${validationPrompt}
 Ситуация: "${exercise.prompt}"
 Эталонный ответ: "${exercise.expected_answer}"
-Ответ пользователя: "${userAnswer}"
+История ответов пользователя:
+${userAnswerText}
 Верни ТОЛЬКО валидный JSON:
 {
   "isCorrect": true/false,

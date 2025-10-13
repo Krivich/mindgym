@@ -154,8 +154,8 @@ export class CourseEditor {
 
     renderAISection() {
         // Получаем текущий провайдер
-        const providerConfig = window.llmProviderSelector?.getConfig() || {};
-        const providerId = providerConfig.type || 'ollama';
+        const providerConfig = window.llmProviderSelector?.getConfig() || { type: 'openrouter' };
+        const providerId = providerConfig.type;
         const provider = LLMProviderSelector.PROVIDERS[providerId];
         const recommendedModel = provider?.powerfulModel || provider?.defaultModel || '';
 

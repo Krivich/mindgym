@@ -55,7 +55,7 @@ export class LLMProviderSelector {
         const saved = localStorage.getItem(LLMProviderSelector.STORAGE_KEY);
         const data = saved ? JSON.parse(saved) : {};
 
-        const currentType = data._current || 'ollama';
+        const currentType = data._current || 'openrouter';
         const providers = data.providers || {};
 
         // Восстанавливаем конфиг текущего провайдера
@@ -129,7 +129,7 @@ export class LLMProviderSelector {
                 <input type="password" class="llm-key-input required-field" id="llmKeyInput" placeholder="Токен *" />
                 <input type="url" class="llm-url-input required-field" id="llmUrlInput" placeholder="URL *" />
 
-                <a class="llm-help-link" id="llmHelpLink" target="_blank" title="Получить ключ">?</a>
+                <a class="llm-help-link" id="llmHelpLink" target="_blank" title="Получить ключ">🔑</a>
                 <button class="llm-clear-btn" id="llmClearConfig" title="Очистить настройки">×</button>
             </div>
         `;
